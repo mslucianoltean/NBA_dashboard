@@ -11,9 +11,10 @@
     .top { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; margin-bottom:16px; }
     .badges { display:flex; gap:8px; flex-wrap:wrap; }
     .badge { padding:6px 10px; border-radius:999px; background:var(--card); border:1px solid var(--line); font-size:13px; }
-    .bar { display:grid; grid-template-columns:1fr auto; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:16px; }
+    .bar { display:grid; grid-template-columns:1fr auto auto; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:16px; }
     select, button { background:#0b0f17; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:14px; }
     button { background:var(--acc); border:0; font-weight:600; cursor:pointer; }
+    button.sec { background:#1b2434; border:1px solid var(--line); }
     .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
     .head { display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:14px; }
     .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:12px; }
@@ -24,6 +25,7 @@
     .warn { color:var(--warn); font-weight:700; }
     .bad { color:var(--bad); font-weight:700; }
     .verdict { margin-top:12px; padding:12px; border-radius:10px; background:#0b0f17; border:1px solid var(--line); line-height:1.5; font-size:14px; }
+    @media (max-width:700px) { .bar { grid-template-columns:1fr; } }
   </style>
 </head>
 <body>
@@ -40,7 +42,8 @@
 
   <div class="bar">
     <select id="gameSelect" onchange="renderGame()"></select>
-    <button onclick="loadData()">Refresh</button>
+    <button onclick="loadData(false)">Refresh</button>
+    <button class="sec" onclick="loadData(true)">Force Refresh</button>
   </div>
 
   <div class="panel" id="panel">
@@ -61,30 +64,49 @@
 
     function pickField(obj, keys) {
       if (!obj) return null;
+      const lowerMap = {};
+      for (const k of Object.keys(obj)) {
+        lowerMap[k.toLowerCase().replace(/[^a-z0-9]/g, "")] = obj[k];
+      }
       for (const k of keys) {
-        if (obj[k] !== undefined && obj[k] !== "") return num(obj[k]);
+        const nk = k.toLowerCase().replace(/[^a-z0-9]/g, "");
+        if (nk in lowerMap && lowerMap[nk] !== "") {
+          const v = num(lowerMap[nk]);
+          if (v !== null) return v;
+        }
       }
       return null;
     }
 
     function autoProjection(g) {
-      const a = teams[g.Away];
-      const h = teams[g.Home];
-      if (!a || !h) return null;
+      const a = teams[String(g.Away || "").toUpperCase()];
+      const h = teams[String(g.Home || "").toUpperCase()];
 
-      const offA = pickField(a, ["Off", "ORTG", "Offensive_Rating", "Pts", "PPG"]);
-      const defA = pickField(a, ["Def", "DRTG", "Defensive_Rating", "Opp_Pts"]);
-      const offH = pickField(h, ["Off", "ORTG", "Offensive_Rating", "Pts", "PPG"]);
-      const defH = pickField(h, ["Def", "DRTG", "Defensive_Rating", "Opp_Pts"]);
-      if ([offA, defA, offH, defH].some(x => x === null)) return null;
+      if (a && h) {
+        const offA = pickField(a, ["ortg", "offrtg", "off", "offensive_rating", "pts", "ppg", "avg_pts"]);
+        const defA = pickField(a, ["drtg", "defrtg", "def", "defensive_rating", "opp_pts", "pa", "opp_ppg"]);
+        const offH = pickField(h, ["ortg", "offrtg", "off", "offensive_rating", "pts", "ppg", "avg_pts"]);
+        const defH = pickField(h, ["drtg", "defrtg", "def", "defensive_rating", "opp_pts", "pa", "opp_ppg"]);
 
-      const paceA = pickField(a, ["Pace", "PACE"]) ?? 99;
-      const paceH = pickField(h, ["Pace", "PACE"]) ?? 99;
-      const pace = (paceA + paceH) / 2;
+        if ([offA, defA, offH, defH].every(x => x !== null)) {
+          const paceA = pickField(a, ["pace"]) ?? 99;
+          const paceH = pickField(h, ["pace"]) ?? 99;
+          const pace = (paceA + paceH) / 2;
 
-      const projAway = ((offA + defH) / 2) * (pace / 100);
-      const projHome = ((offH + defA) / 2) * (pace / 100) + 1.8;
-      return { away: projAway, home: projHome, total: projAway + projHome, marginHome: projHome - projAway };
+          const projAway = ((offA + defH) / 2) * (pace / 100);
+          const projHome = ((offH + defA) / 2) * (pace / 100) + 1.8;
+          return { away: projAway, home: projHome, total: projAway + projHome, marginHome: projHome - projAway, source: "Sheet2" };
+        }
+      }
+
+      const sp = num(g.Current_Spread_Home);
+      const tot = num(g.Current_Total);
+      if (sp !== null && tot !== null) {
+        const home = (tot - sp) / 2;
+        const away = tot - home;
+        return { away, home, total: tot, marginHome: -sp, source: "Piață (fallback)" };
+      }
+      return null;
     }
 
     function marketSignal(label, openV, curV, tV, mV, side) {
@@ -99,11 +121,14 @@
       return `${label}: ${moveTxt}; ${stance} (${m}% bani vs ${t}% bilete)${rlm ? " · RLM" : ""}.`;
     }
 
-    async function loadData() {
+    async function loadData(force = false) {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 12000);
+      const timer = setTimeout(() => ctrl.abort(), 15000);
       try {
-        const res = await fetch(API_URL, { cache: "no-store", signal: ctrl.signal });
+        document.getElementById("meta").textContent = force ? "Force refresh..." : "Se încarcă...";
+        const sep = API_URL.includes("?") ? "&" : "?";
+        const url = force ? `${API_URL}${sep}refresh=1` : API_URL;
+        const res = await fetch(url, { cache: "no-store", signal: ctrl.signal });
         const data = await res.json();
         if (!data.ok) throw new Error(data.error || "Eroare API");
 
@@ -114,7 +139,7 @@
         const win = document.getElementById("winBadge");
         win.textContent = "RO 18-03: " + (data.ro_window_active ? "ACTIV" : "PAUZĂ");
         win.style.borderColor = data.ro_window_active ? "var(--ok)" : "var(--warn)";
-        document.getElementById("meta").textContent = `${games.length} meciuri · teams în API: ${Object.keys(teams).length}`;
+        document.getElementById("meta").textContent = `${games.length} meciuri · teams: ${Object.keys(teams).length}`;
 
         const sel = document.getElementById("gameSelect");
         const prev = sel.value || "0";
@@ -142,14 +167,14 @@
       const spDiff = num(g.Diff_Spread) ?? ((curSp ?? 0) - (num(g.Open_Spread_Home) ?? 0));
       const totDiff = num(g.Diff_Total) ?? ((curTot ?? 0) - (num(g.Open_Total) ?? 0));
 
-      let edgeBlock = `<div class="mut">Calculul automat al proiecției necesită <code>teams</code> din Sheet2 în răspunsul /exec.</div>`;
+      let edgeBlock = `<div class="mut">Nu există date suficiente pentru proiecție.</div>`;
       if (proj) {
         const edgeSp = curSp !== null ? proj.marginHome + curSp : null;
         const edgeTot = curTot !== null ? proj.total - curTot : null;
         const spPick = edgeSp === null ? "-" : (edgeSp > 0 ? `${g.Home} (${sgn(edgeSp, 1)})` : `${g.Away} (${sgn(-edgeSp, 1)})`);
         const totPick = edgeTot === null ? "-" : (edgeTot > 0 ? `OVER (${sgn(edgeTot, 1)})` : `UNDER (${sgn(edgeTot, 1)})`);
         edgeBlock = `
-          <div class="row"><span class="mut">Proiecție scor</span><strong>${proj.away.toFixed(1)} @ ${proj.home.toFixed(1)} (Total ${proj.total.toFixed(1)})</strong></div>
+          <div class="row"><span class="mut">Proiecție scor (${proj.source})</span><strong>${proj.away.toFixed(1)} @ ${proj.home.toFixed(1)} (Total ${proj.total.toFixed(1)})</strong></div>
           <div class="row"><span class="mut">Edge Spread</span><span class="${edgeSp !== null && Math.abs(edgeSp) >= 2 ? "ok" : "warn"}">${spPick}</span></div>
           <div class="row"><span class="mut">Edge Total</span><span class="${edgeTot !== null && Math.abs(edgeTot) >= 3 ? "ok" : "warn"}">${totPick}</span></div>
         `;
@@ -186,7 +211,7 @@
       `;
     }
 
-    loadData();
+    loadData(false);
   </script>
 </body>
 </html>
