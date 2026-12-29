@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>NBA Model Live</title>
+  <style>
+    :root { --bg:#0b0f17; --card:#131a26; --txt:#e6edf7; --mut:#8fa0b8; --ok:#22c55e; --warn:#f59e0b; --line:#222c3d; }
+    body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--txt); padding:20px; }
+    .top { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; margin-bottom:18px; }
+    .badges { display:flex; gap:8px; flex-wrap:wrap; }
+    .badge { padding:6px 10px; border-radius:999px; background:var(--card); border:1px solid var(--line); font-size:13px; }
+    button { background:#2563eb; color:#fff; border:0; border-radius:8px; padding:8px 14px; cursor:pointer; font-weight:600; }
+    .hero { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:18px; }
+    .verdict { color:#cbd5e1; margin-top:8px; font-size:14px; line-height:1.45; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+    .row { display:flex; justify-content:space-between; margin:6px 0; font-size:14px; }
+    .mut { color:var(--mut); }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <h2 style="margin:0">NBA Market & Model</h2>
+      <div class="mut" id="meta">Se încarcă...</div>
+    </div>
+    <div class="badges">
+      <span class="badge" id="slateBadge">Slate US: -</span>
+      <span class="badge" id="winBadge">RO 18-03: -</span>
+      <button onclick="loadData()">Refresh</button>
+    </div>
+  </div>
+
+  <div class="hero">
+    <div id="selectedTitle"><strong>Meci selectat:</strong> -</div>
+    <div class="verdict" id="verdictText">-</div>
+  </div>
+
+  <div class="grid" id="gamesGrid"></div>
+
+  <script>
+    const API_URL = "https://script.google.com/macros/s/AKfycbwu9Rk4z46kLEuF3oSQQBEfcYjA0kfwsGmtuZSa839Y6XoSQ7GNLtSYNJxvsWKM2AJPFg/exec";
+
+    async function loadData() {
+      const res = await fetch(API_URL, { cache: "no-store" });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "Eroare API");
+
+      document.getElementById("slateBadge").textContent = "Slate US: " + data.slate_us;
+      const winEl = document.getElementById("winBadge");
+      winEl.textContent = "RO 18-03: " + (data.ro_window_active ? "ACTIV" : "PAUZĂ");
+      winEl.style.borderColor = data.ro_window_active ? "var(--ok)" : "var(--warn)";
+
+      const s = data.selected || {};
+      document.getElementById("selectedTitle").innerHTML =
+        `<strong>Meci selectat:</strong> ${s.away || "-"} @ ${s.home || "-"} · Proiecție: ${s.proj_away ?? "-"} / ${s.proj_home ?? "-"}`;
+      document.getElementById("verdictText").textContent = s.verdict || "";
+      document.getElementById("meta").textContent = `${(data.games || []).length} meciuri în Sheet3`;
+
+      const grid = document.getElementById("gamesGrid");
+      grid.innerHTML = (data.games || []).map(g => `
+        <div class="card">
+          <div class="row"><strong>${g.Away} @ ${g.Home}</strong><span class="mut">${String(g.Start_RO || "").replace(/^'/, "")} RO</span></div>
+          <div class="row"><span class="mut">Spread (Open → Cur)</span><span>${g.Open_Spread_Home ?? "-"} → ${g.Current_Spread_Home ?? "-"} (${g.Diff_Spread ?? "-"})</span></div>
+          <div class="row"><span class="mut">Spread T / M (Home)</span><span>${g.Tickets_Spread_Home ?? "-"}% / ${g.Money_Spread_Home ?? "-"}%</span></div>
+          <div class="row"><span class="mut">Total (Open → Cur)</span><span>${g.Open_Total ?? "-"} → ${g.Current_Total ?? "-"} (${g.Diff_Total ?? "-"})</span></div>
+          <div class="row"><span class="mut">Total T / M (Over)</span><span>${g.Tickets_Total_Over ?? "-"}% / ${g.Money_Total_Over ?? "-"}%</span></div>
+          <div class="row"><span class="mut">ML Away / Home</span><span>${g.ML_Away ?? "-"} / ${g.ML_Home ?? "-"}</span></div>
+        </div>
+      `).join("");
+    }
+
+    loadData().catch(err => {
+      document.getElementById("meta").textContent = "Eroare: " + err.message;
+    });
+  </script>
+</body>
+</html>
