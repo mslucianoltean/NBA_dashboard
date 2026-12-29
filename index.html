@@ -3,77 +3,243 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>NBA Model Live</title>
+  <title>NBA Model — Independent</title>
   <style>
-    :root { --bg:#0b0f17; --card:#131a26; --txt:#e6edf7; --mut:#8fa0b8; --ok:#22c55e; --warn:#f59e0b; --line:#222c3d; }
-    body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--txt); padding:20px; }
-    .top { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; margin-bottom:18px; }
-    .badges { display:flex; gap:8px; flex-wrap:wrap; }
+    :root { --bg:#0b0f17; --card:#131a26; --txt:#e6edf7; --mut:#8fa0b8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --line:#222c3d; --acc:#2563eb; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--txt); padding:20px; max-width:980px; margin-inline:auto; }
+    .top { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; margin-bottom:16px; }
+    .badges { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
     .badge { padding:6px 10px; border-radius:999px; background:var(--card); border:1px solid var(--line); font-size:13px; }
-    button { background:#2563eb; color:#fff; border:0; border-radius:8px; padding:8px 14px; cursor:pointer; font-weight:600; }
-    .hero { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:18px; }
-    .verdict { color:#cbd5e1; margin-top:8px; font-size:14px; line-height:1.45; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px; }
-    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
-    .row { display:flex; justify-content:space-between; margin:6px 0; font-size:14px; }
+    .bar { display:grid; grid-template-columns:2fr auto auto; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:16px; }
+    select, input, button { background:#0b0f17; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:14px; }
+    button { background:var(--acc); border:0; font-weight:600; cursor:pointer; }
+    button.sec { background:#1b2434; border:1px solid var(--line); }
+    .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
+    .head { display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:14px; }
+    .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; }
+    .box { background:#0d131d; border:1px solid var(--line); border-radius:10px; padding:12px; }
+    .row { display:flex; justify-content:space-between; gap:10px; margin:7px 0; font-size:14px; }
     .mut { color:var(--mut); }
+    .ok { color:var(--ok); font-weight:700; }
+    .warn { color:var(--warn); font-weight:700; }
+    .bad { color:var(--bad); font-weight:700; }
+    .proj-grid { display:grid; grid-template-columns:1fr 1fr auto; gap:10px; margin-top:10px; }
+    .verdict { margin-top:12px; padding:12px; border-radius:10px; background:#0b0f17; border:1px solid var(--line); line-height:1.5; font-size:14px; }
+    @media (max-width:720px) { .bar, .proj-grid { grid-template-columns:1fr; } }
   </style>
 </head>
 <body>
   <div class="top">
     <div>
-      <h2 style="margin:0">NBA Market & Model</h2>
+      <h2 style="margin:0">NBA Analyzer (fără Sheet1)</h2>
       <div class="mut" id="meta">Se încarcă...</div>
     </div>
     <div class="badges">
       <span class="badge" id="slateBadge">Slate US: -</span>
       <span class="badge" id="winBadge">RO 18-03: -</span>
-      <button onclick="loadData()">Refresh</button>
     </div>
   </div>
 
-  <div class="hero">
-    <div id="selectedTitle"><strong>Meci selectat:</strong> -</div>
-    <div class="verdict" id="verdictText">-</div>
+  <div class="bar">
+    <select id="gameSelect" onchange="renderGame()"></select>
+    <button onclick="renderGame()">Calculează</button>
+    <button class="sec" onclick="loadData()">Refresh</button>
   </div>
 
-  <div class="grid" id="gamesGrid"></div>
+  <div class="panel" id="panel">
+    <div class="mut">Aștept datele din API...</div>
+  </div>
 
   <script>
-    const API_URL = "https://script.google.com/macros/s/AKfycbwu9Rk4z46kLEuF3oSQQBEfcYjA0kfwsGmtuZSa839Y6XoSQ7GNLtSYNJxvsWKM2AJPFg/exec";
+    const API_URL = "PUNE_AICI_URL_UL_TAU_EXEC";
+    const STORAGE_KEY = "nba_proj_v1";
+    let games = [];
+    let teamsMap = {};
+
+    const num = v => {
+      if (v === null || v === undefined || v === "") return null;
+      const n = parseFloat(String(v).replace(",", ".").replace("%", ""));
+      return Number.isFinite(n) ? n : null;
+    };
+
+    const fmtSigned = (n, d = 1) => n === null ? "-" : (n > 0 ? "+" : "") + n.toFixed(d);
+
+    function loadSavedProj() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch { return {}; }
+    }
+
+    function saveCurrentProj() {
+      const g = currentGame();
+      if (!g) return;
+      const key = `${g.Away}@${g.Home}`;
+      const pa = num(document.getElementById("projAway")?.value);
+      const ph = num(document.getElementById("projHome")?.value);
+      const saved = loadSavedProj();
+      saved[key] = { away: pa, home: ph };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      calcLocal();
+    }
+
+    function currentGame() {
+      const idx = parseInt(document.getElementById("gameSelect")?.value ?? "0", 10);
+      return games[idx] || null;
+    }
+
+    function marketNote(label, openV, curV, tV, mV, sideLabel) {
+      const o = num(openV), c = num(curV), t = num(tV), m = num(mV);
+      if (o === null || c === null) return `${label}: date incomplete.`;
+      const move = c - o;
+      const moveTxt = move === 0 ? "stă pe loc" : `s-a mișcat ${fmtSigned(move, 1)}`;
+      if (t === null || m === null) return `${label}: ${moveTxt}.`;
+      const diffTM = m - t;
+      let stance = "neutru";
+      if (Math.abs(diffTM) >= 8) stance = diffTM > 0 ? `banii înclină spre ${sideLabel}` : `biletele domină ${sideLabel}`;
+      const rlm = (move < 0 && m < t - 8) || (move > 0 && m > t + 8);
+      return `${label}: ${moveTxt} (${o} → ${c}); ${stance} (${m}% bani vs ${t}% bilete)${rlm ? " · posibil RLM" : ""}.`;
+    }
+
+    function estimateFromTeams(g) {
+      const a = teamsMap[g.Away];
+      const h = teamsMap[g.Home];
+      if (!a || !h) return null;
+      const offA = num(a.off ?? a.ORTG ?? a.pts), defA = num(a.def ?? a.DRTG);
+      const offH = num(h.off ?? h.ORTG ?? h.pts), defH = num(h.def ?? h.DRTG);
+      if ([offA, defA, offH, defH].every(x => x !== null)) {
+        const pace = ((num(a.pace) ?? 99) + (num(h.pace) ?? 99)) / 2;
+        const projAway = ((offA + defH) / 2) * (pace / 100);
+        const projHome = ((offH + defA) / 2) * (pace / 100) + 1.8;
+        return { away: +projAway.toFixed(1), home: +projHome.toFixed(1), source: "Sheet2" };
+      }
+      return null;
+    }
 
     async function loadData() {
+      document.getElementById("meta").textContent = "Se încarcă...";
       const res = await fetch(API_URL, { cache: "no-store" });
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || "Eroare API");
 
-      document.getElementById("slateBadge").textContent = "Slate US: " + data.slate_us;
-      const winEl = document.getElementById("winBadge");
-      winEl.textContent = "RO 18-03: " + (data.ro_window_active ? "ACTIV" : "PAUZĂ");
-      winEl.style.borderColor = data.ro_window_active ? "var(--ok)" : "var(--warn)";
+      games = data.games || [];
+      teamsMap = data.teams || {};
 
-      const s = data.selected || {};
-      document.getElementById("selectedTitle").innerHTML =
-        `<strong>Meci selectat:</strong> ${s.away || "-"} @ ${s.home || "-"} · Proiecție: ${s.proj_away ?? "-"} / ${s.proj_home ?? "-"}`;
-      document.getElementById("verdictText").textContent = s.verdict || "";
-      document.getElementById("meta").textContent = `${(data.games || []).length} meciuri în Sheet3`;
+      document.getElementById("slateBadge").textContent = "Slate US: " + (data.slate_us || "-");
+      const win = document.getElementById("winBadge");
+      win.textContent = "RO 18-03: " + (data.ro_window_active ? "ACTIV" : "PAUZĂ");
+      win.style.borderColor = data.ro_window_active ? "var(--ok)" : "var(--warn)";
+      document.getElementById("meta").textContent = `${games.length} meciuri · sursă selecție: local (independent de Sheet1)`;
 
-      const grid = document.getElementById("gamesGrid");
-      grid.innerHTML = (data.games || []).map(g => `
-        <div class="card">
-          <div class="row"><strong>${g.Away} @ ${g.Home}</strong><span class="mut">${String(g.Start_RO || "").replace(/^'/, "")} RO</span></div>
-          <div class="row"><span class="mut">Spread (Open → Cur)</span><span>${g.Open_Spread_Home ?? "-"} → ${g.Current_Spread_Home ?? "-"} (${g.Diff_Spread ?? "-"})</span></div>
-          <div class="row"><span class="mut">Spread T / M (Home)</span><span>${g.Tickets_Spread_Home ?? "-"}% / ${g.Money_Spread_Home ?? "-"}%</span></div>
-          <div class="row"><span class="mut">Total (Open → Cur)</span><span>${g.Open_Total ?? "-"} → ${g.Current_Total ?? "-"} (${g.Diff_Total ?? "-"})</span></div>
-          <div class="row"><span class="mut">Total T / M (Over)</span><span>${g.Tickets_Total_Over ?? "-"}% / ${g.Money_Total_Over ?? "-"}%</span></div>
-          <div class="row"><span class="mut">ML Away / Home</span><span>${g.ML_Away ?? "-"} / ${g.ML_Home ?? "-"}</span></div>
-        </div>
-      `).join("");
+      const sel = document.getElementById("gameSelect");
+      const prevKey = currentGame() ? `${currentGame().Away}@${currentGame().Home}` : null;
+      sel.innerHTML = games.map((g, i) => {
+        const time = String(g.Start_RO || "").replace(/^'/, "");
+        return `<option value="${i}">${g.Away} @ ${g.Home} (${time} RO)</option>`;
+      }).join("");
+
+      const restoreIdx = prevKey ? games.findIndex(g => `${g.Away}@${g.Home}` === prevKey) : 0;
+      sel.value = String(restoreIdx >= 0 ? restoreIdx : 0);
+      renderGame();
     }
 
-    loadData().catch(err => {
-      document.getElementById("meta").textContent = "Eroare: " + err.message;
-    });
+    function renderGame() {
+      const g = currentGame();
+      const panel = document.getElementById("panel");
+      if (!g) { panel.innerHTML = `<div class="bad">Nu există meciuri.</div>`; return; }
+
+      const key = `${g.Away}@${g.Home}`;
+      const saved = loadSavedProj()[key];
+      const autoProj = estimateFromTeams(g);
+      const pa = saved?.away ?? autoProj?.away ?? "";
+      const ph = saved?.home ?? autoProj?.home ?? "";
+
+      const spDiff = num(g.Diff_Spread) ?? ((num(g.Current_Spread_Home) ?? 0) - (num(g.Open_Spread_Home) ?? 0));
+      const totDiff = num(g.Diff_Total) ?? ((num(g.Current_Total) ?? 0) - (num(g.Open_Total) ?? 0));
+
+      panel.innerHTML = `
+        <div class="head">
+          <div>
+            <h3 style="margin:0">${g.Away} @ ${g.Home}</h3>
+            <div class="mut">Start: ${String(g.Start_RO || "").replace(/^'/, "")} RO · ${saved ? "Proiecție salvată local" : (autoProj ? "Estimată din Sheet2" : "Introdu proiecția manual")}</div>
+          </div>
+          <div class="badges">
+            <span class="badge">ML: ${g.ML_Away ?? "-"} / ${g.ML_Home ?? "-"}</span>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div class="box">
+            <strong>Spread</strong>
+            <div class="row"><span class="mut">Open → Cur</span><span>${g.Open_Spread_Home ?? "-"} → ${g.Current_Spread_Home ?? "-"} (${fmtSigned(spDiff, 1)})</span></div>
+            <div class="row"><span class="mut">T / M (Home)</span><span>${g.Tickets_Spread_Home ?? "-"}% / ${g.Money_Spread_Home ?? "-"}%</span></div>
+          </div>
+          <div class="box">
+            <strong>Total</strong>
+            <div class="row"><span class="mut">Open → Cur</span><span>${g.Open_Total ?? "-"} → ${g.Current_Total ?? "-"} (${fmtSigned(totDiff, 1)})</span></div>
+            <div class="row"><span class="mut">T / M (Over)</span><span>${g.Tickets_Total_Over ?? "-"}% / ${g.Money_Total_Over ?? "-"}%</span></div>
+          </div>
+        </div>
+
+        <div class="box" style="margin-top:12px">
+          <strong>Proiecție proprie (salvată pe meci în browser)</strong>
+          <div class="proj-grid">
+            <input id="projAway" type="number" step="0.1" placeholder="Pts ${g.Away}" value="${pa}" oninput="saveCurrentProj()" />
+            <input id="projHome" type="number" step="0.1" placeholder="Pts ${g.Home}" value="${ph}" oninput="saveCurrentProj()" />
+            <button class="sec" onclick="clearProj()">Șterge</button>
+          </div>
+          <div id="calcBox" style="margin-top:12px"></div>
+        </div>
+      `;
+      calcLocal();
+    }
+
+    function clearProj() {
+      const g = currentGame();
+      if (!g) return;
+      const saved = loadSavedProj();
+      delete saved[`${g.Away}@${g.Home}`];
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      renderGame();
+    }
+
+    function calcLocal() {
+      const g = currentGame();
+      const box = document.getElementById("calcBox");
+      if (!g || !box) return;
+
+      const spNote = marketNote("SPREAD", g.Open_Spread_Home, g.Current_Spread_Home, g.Tickets_Spread_Home, g.Money_Spread_Home, g.Home);
+      const totNote = marketNote("TOTAL", g.Open_Total, g.Current_Total, g.Tickets_Total_Over, g.Money_Total_Over, "OVER");
+
+      const pa = num(document.getElementById("projAway")?.value);
+      const ph = num(document.getElementById("projHome")?.value);
+      const curSp = num(g.Current_Spread_Home);
+      const curTot = num(g.Current_Total);
+
+      let edgeHtml = `<div class="mut">Completează punctele pentru ${g.Away} și ${g.Home} ca să vezi Edge-ul.</div>`;
+      if (pa !== null && ph !== null) {
+        const projMarginHome = ph - pa;
+        const projTotal = pa + ph;
+        const edgeSpread = curSp !== null ? projMarginHome + curSp : null;
+        const edgeTotal = curTot !== null ? projTotal - curTot : null;
+
+        const spVerdict = edgeSpread === null ? "-" :
+          (Math.abs(edgeSpread) < 1.0 ? "Fără edge clar" :
+            edgeSpread > 0 ? `${g.Home} (${fmtSigned(edgeSpread, 1)} pts vs linie)` : `${g.Away} (${fmtSigned(-edgeSpread, 1)} pts vs linie)`);
+
+        const totVerdict = edgeTotal === null ? "-" :
+          (Math.abs(edgeTotal) < 1.5 ? "Fără edge clar" :
+            edgeTotal > 0 ? `OVER (${fmtSigned(edgeTotal, 1)} pts)` : `UNDER (${fmtSigned(edgeTotal, 1)} pts)`);
+
+        edgeHtml = `
+          <div class="row"><span class="mut">Proiecție scor</span><strong>${pa.toFixed(1)} @ ${ph.toFixed(1)} (Total ${projTotal.toFixed(1)})</strong></div>
+          <div class="row"><span class="mut">Edge Spread</span><span class="${edgeSpread !== null && Math.abs(edgeSpread) >= 2 ? "ok" : "warn"}">${spVerdict}</span></div>
+          <div class="row"><span class="mut">Edge Total</span><span class="${edgeTotal !== null && Math.abs(edgeTotal) >= 3 ? "ok" : "warn"}">${totVerdict}</span></div>
+        `;
+      }
+
+      box.innerHTML = `${edgeHtml}<div class="verdict">${spNote}<br/>${totNote}</div>`;
+    }
+
+    loadData().catch(e => { document.getElementById("meta").textContent = "Eroare: " + e.message; });
   </script>
 </body>
 </html>
