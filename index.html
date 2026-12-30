@@ -254,22 +254,33 @@
     }
 
     function buildVerdict(home, away, g, sig, proj) {
-      const mSp = num(g.Money_Spread_Home), tSp = num(g.Tickets_Spread_Home), diffS = sig.diffS;
+      const mSp = num(g.Money_Spread_Home), tSp = num(g.Tickets_Spread_Home), diffS = sig.diffS, gapSp = sig.gapSp;
       const mTot = num(g.Money_Total_Over), tTot = num(g.Tickets_Total_Over), diffT = sig.diffT;
       const parts = [];
 
       if (mSp !== null && tSp !== null) {
         const moneySide = mSp >= 50 ? home : away;
-        const followsLine = (moneySide === home && diffS !== null && diffS < -0.2) || (moneySide === away && diffS !== null && diffS > 0.2);
-        parts.push(`SPREAD: banii sunt pe ${moneySide} (${mSp}% bani vs ${tSp}% bilete pe ${home}), ${followsLine ? "si URMEAZA linia." : "dar linia NU a confirmat clar."}`);
+        const gapTxt = gapSp !== null ? `gap ${sgn(gapSp, 0)}pp` : "gap n/a";
+        if (diffS === null || Math.abs(diffS) <= 0.5) {
+          parts.push(`SPREAD: banii sunt pe ${moneySide} (${mSp}% bani vs ${tSp}% bilete pe ${home}, ${gapTxt}), iar linia este relativ stabila (${sgn(diffS, 1)}p).`);
+        } else {
+          const lineSide = diffS < 0 ? home : away;
+          const followsLine = lineSide === moneySide;
+          parts.push(`SPREAD: banii sunt pe ${moneySide} (${mSp}% bani vs ${tSp}% bilete pe ${home}, ${gapTxt}), iar linia s-a miscat ${sgn(diffS, 1)}p spre ${lineSide} (${followsLine ? "CONFIRMA banii" : "CONTRAZICE banii"}).`);
+        }
       } else {
         parts.push("SPREAD: fara date complete de bani/bilete.");
       }
 
       if (mTot !== null && tTot !== null) {
         const moneySideT = mTot >= 50 ? "OVER" : "UNDER";
-        const followsTot = (moneySideT === "OVER" && diffT !== null && diffT > 0.5) || (moneySideT === "UNDER" && diffT !== null && diffT < -0.5);
-        parts.push(`TOTAL: banii inclina spre ${moneySideT} (${mTot}% bani vs ${tTot}% bilete pe Over), ${followsTot ? "si linia merge in aceeasi directie." : "dar linia sta relativ pe loc."}`);
+        if (diffT === null || Math.abs(diffT) <= 0.5) {
+          parts.push(`TOTAL: banii inclina spre ${moneySideT} (${mTot}% bani vs ${tTot}% bilete pe Over), iar linia este relativ stabila (${sgn(diffT, 1)}p).`);
+        } else {
+          const dirT = diffT < 0 ? "UNDER" : "OVER";
+          const followsTot = dirT === moneySideT;
+          parts.push(`TOTAL: banii inclina spre ${moneySideT} (${mTot}% bani vs ${tTot}% bilete pe Over), dar linia a ${diffT < 0 ? "COBORAT" : "URCAT"} ${sgn(diffT, 1)}p (semnal de miscare spre ${dirT}, ${followsTot ? "CONFIRMA banii" : "CONTRA banilor / divergenta"}).`);
+        }
       } else {
         parts.push("TOTAL: fara split-uri Over/Under.");
       }
@@ -362,8 +373,17 @@
         `;
       }
 
-      const chipsHtml = sig.flags.length
-        ? `<div class="chips">${sig.flags.map(f => `<span class="chip ${f.cls}">${f.text}</span>`).join("")}</div>`
+      const marginHForChip = proj ? ((num(proj.homePts) !== null && num(proj.awayPts) !== null) ? Number((num(proj.homePts) - num(proj.awayPts)).toFixed(1)) : num(proj.marginHome)) : null;
+      const conflict = getFavoriteConflict(marginHForChip, curSp, g.Home, g.Away);
+      const gameChips = [];
+      if (conflict) {
+        gameChips.push(`<span class="chip bad" title="${conflict.title}">Conflict Fav</span>`);
+      }
+      sig.flags.forEach(f => {
+        gameChips.push(`<span class="chip ${f.cls}">${f.text}</span>`);
+      });
+      const chipsHtml = gameChips.length
+        ? `<div class="chips">${gameChips.join("")}</div>`
         : `<div class="chips"><span class="chip mut">Fără anomalii majore</span></div>`;
 
       panel.innerHTML = `
