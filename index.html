@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>NBA Model — Auto</title>
+  <title>NBA Model — Sheet2 + Radar Slate</title>
   <style>
     :root { --bg:#0b0f17; --card:#131a26; --txt:#e6edf7; --mut:#8fa0b8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --line:#222c3d; --acc:#2563eb; }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--txt); padding:20px; max-width:920px; margin-inline:auto; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--txt); padding:20px; max-width:1120px; margin-inline:auto; }
     .top { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; margin-bottom:16px; }
     .badges { display:flex; gap:8px; flex-wrap:wrap; }
     .badge { padding:6px 10px; border-radius:999px; background:var(--card); border:1px solid var(--line); font-size:13px; }
@@ -15,9 +15,9 @@
     select, button { background:#0b0f17; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:14px; }
     button { background:var(--acc); border:0; font-weight:600; cursor:pointer; }
     button.sec { background:#1b2434; border:1px solid var(--line); }
-    .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
+    .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:16px; }
     .head { display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:14px; }
-    .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:12px; }
+    .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; }
     .box { background:#0d131d; border:1px solid var(--line); border-radius:10px; padding:12px; }
     .row { display:flex; justify-content:space-between; gap:10px; margin:7px 0; font-size:14px; }
     .mut { color:var(--mut); }
@@ -25,6 +25,18 @@
     .warn { color:var(--warn); font-weight:700; }
     .bad { color:var(--bad); font-weight:700; }
     .verdict { margin-top:12px; padding:12px; border-radius:10px; background:#0b0f17; border:1px solid var(--line); line-height:1.5; font-size:14px; }
+    .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+    .chip { font-size:12px; padding:4px 8px; border-radius:6px; border:1px solid var(--line); background:#0b0f17; }
+    .chip.ok { border-color:rgba(34,197,94,.45); }
+    .chip.warn { border-color:rgba(245,158,11,.45); }
+    .chip.bad { border-color:rgba(239,68,68,.45); }
+    .tbl-wrap { overflow:auto; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { padding:9px 10px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+    th { color:var(--mut); font-weight:600; background:#0d131d; position:sticky; top:0; }
+    tr.active { background:rgba(37,99,235,.16); }
+    tr.clickable { cursor:pointer; }
+    tr.clickable:hover { background:rgba(255,255,255,.04); }
     @media (max-width:700px) { .bar { grid-template-columns:1fr; } }
   </style>
 </head>
@@ -50,10 +62,37 @@
     <div class="mut">Se încarcă datele din API...</div>
   </div>
 
+  <div class="panel">
+    <div class="head" style="margin-bottom:10px;padding-bottom:10px">
+      <strong>Radar Slate (toate meciurile)</strong>
+      <span class="mut" id="radarMeta">Click pe un rând pentru detalii</span>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Meci</th>
+            <th>RO</th>
+            <th>Proj H/A</th>
+            <th>Proj Tot</th>
+            <th>Cur Sp (H)</th>
+            <th>Edge Sp</th>
+            <th>Cur Tot</th>
+            <th>Edge Tot</th>
+            <th>Gap Sp M-T</th>
+            <th>Gap Tot M-T</th>
+            <th>Semnale</th>
+          </tr>
+        </thead>
+        <tbody id="radarBody"></tbody>
+      </table>
+    </div>
+  </div>
+
   <script>
     const API_URL = "https://script.google.com/macros/s/AKfycbwu9Rk4z46kLEuF3oSQQBEfcYjA0kfwsGmtuZSa839Y6XoSQ7GNLtSYNJxvsWKM2AJPFg/exec";
     let games = [];
-    let teams = {};
+    let teamsTr = null;
 
     const num = v => {
       if (v === null || v === undefined || v === "") return null;
@@ -62,63 +101,111 @@
     };
     const sgn = (n, d = 1) => n === null ? "-" : (n > 0 ? "+" : "") + n.toFixed(d);
 
-    function pickField(obj, keys) {
-      if (!obj) return null;
-      const lowerMap = {};
-      for (const k of Object.keys(obj)) {
-        lowerMap[k.toLowerCase().replace(/[^a-z0-9]/g, "")] = obj[k];
-      }
-      for (const k of keys) {
-        const nk = k.toLowerCase().replace(/[^a-z0-9]/g, "");
-        if (nk in lowerMap && lowerMap[nk] !== "") {
-          const v = num(lowerMap[nk]);
-          if (v !== null) return v;
-        }
-      }
-      return null;
+    function calcFromTeamsTr(homeAbbr, awayAbbr, tr) {
+      if (!tr || !tr.off || !tr.def || !tr.pace) return null;
+      const map = tr.nba_to_tr || {};
+      const homeName = String(map[String(homeAbbr || "").toUpperCase()] || homeAbbr || "").toLowerCase();
+      const awayName = String(map[String(awayAbbr || "").toUpperCase()] || awayAbbr || "").toLowerCase();
+
+      const hOff = tr.off.byName && tr.off.byName[homeName];
+      const hDef = tr.def.byName && tr.def.byName[homeName];
+      const hPace = tr.pace.byName && tr.pace.byName[homeName];
+      const aOff = tr.off.byName && tr.off.byName[awayName];
+      const aDef = tr.def.byName && tr.def.byName[awayName];
+      const aPace = tr.pace.byName && tr.pace.byName[awayName];
+
+      if (!hOff || !hDef || !hPace || !aOff || !aDef || !aPace) return null;
+
+      const w = tr.weights || { last3: 0.40, location: 0.35, season: 0.25 };
+      const homeORtg = w.last3 * hOff.last3 + w.location * hOff.home + w.season * hOff.season;
+      const homeDRtg = w.last3 * hDef.last3 + w.location * hDef.home + w.season * hDef.season;
+      const homePace = w.last3 * hPace.last3 + w.location * hPace.home + w.season * hPace.season;
+
+      const awayORtg = w.last3 * aOff.last3 + w.location * aOff.away + w.season * aOff.season;
+      const awayDRtg = w.last3 * aDef.last3 + w.location * aDef.away + w.season * aDef.season;
+      const awayPace = w.last3 * aPace.last3 + w.location * aPace.away + w.season * aPace.season;
+
+      const avgOff = tr.off.avg;
+      const lgOffHome = w.last3 * avgOff.last3 + w.location * avgOff.home + w.season * avgOff.season;
+      const lgOffAway = w.last3 * avgOff.last3 + w.location * avgOff.away + w.season * avgOff.season;
+      if (!lgOffHome || !lgOffAway) return null;
+
+      const paceMatch = (homePace + awayPace) / 2;
+      const scale = lgOffHome < 10 ? 100 : 1;
+
+      const projHomeORtg = ((homeORtg * awayDRtg) / lgOffHome) * scale;
+      const projAwayORtg = ((awayORtg * homeDRtg) / lgOffAway) * scale;
+
+      const homePts = projHomeORtg * (paceMatch / 100);
+      const awayPts = projAwayORtg * (paceMatch / 100);
+
+      return {
+        homePts: Number(homePts.toFixed(1)),
+        awayPts: Number(awayPts.toFixed(1)),
+        total: Number((homePts + awayPts).toFixed(1)),
+        marginHome: Number((homePts - awayPts).toFixed(1))
+      };
     }
 
-    function autoProjection(g) {
-      const a = teams[String(g.Away || "").toUpperCase()];
-      const h = teams[String(g.Home || "").toUpperCase()];
+    function analyzeSignals(g) {
+      const openS = num(g.Open_Spread_Home), curS = num(g.Current_Spread_Home);
+      const diffS = num(g.Diff_Spread) ?? ((openS !== null && curS !== null) ? curS - openS : null);
+      const tSp = num(g.Tickets_Spread_Home), mSp = num(g.Money_Spread_Home);
+      const gapSp = num(g.Gap_Spread_MT) ?? ((tSp !== null && mSp !== null) ? mSp - tSp : null);
 
-      if (a && h) {
-        const offA = pickField(a, ["ortg", "offrtg", "off", "offensive_rating", "pts", "ppg", "avg_pts"]);
-        const defA = pickField(a, ["drtg", "defrtg", "def", "defensive_rating", "opp_pts", "pa", "opp_ppg"]);
-        const offH = pickField(h, ["ortg", "offrtg", "off", "offensive_rating", "pts", "ppg", "avg_pts"]);
-        const defH = pickField(h, ["drtg", "defrtg", "def", "defensive_rating", "opp_pts", "pa", "opp_ppg"]);
+      const openT = num(g.Open_Total), curT = num(g.Current_Total);
+      const diffT = num(g.Diff_Total) ?? ((openT !== null && curT !== null) ? curT - openT : null);
+      const tTot = num(g.Tickets_Total_Over), mTot = num(g.Money_Total_Over);
+      const gapTot = num(g.Gap_Total_MT) ?? ((tTot !== null && mTot !== null) ? mTot - tTot : null);
 
-        if ([offA, defA, offH, defH].every(x => x !== null)) {
-          const paceA = pickField(a, ["pace"]) ?? 99;
-          const paceH = pickField(h, ["pace"]) ?? 99;
-          const pace = (paceA + paceH) / 2;
-
-          const projAway = ((offA + defH) / 2) * (pace / 100);
-          const projHome = ((offH + defA) / 2) * (pace / 100) + 1.8;
-          return { away: projAway, home: projHome, total: projAway + projHome, marginHome: projHome - projAway, source: "Sheet2" };
+      const flags = [];
+      // RLM Spread: mișcare contrară procentajului de bani (sau gap mare)
+      if (diffS !== null && mSp !== null && tSp !== null) {
+        if ((diffS < -0.5 && mSp < 45) || (diffS > 0.5 && mSp > 55)) {
+          flags.push({ text: "RLM Spread", cls: "ok" });
         }
       }
-
-      const sp = num(g.Current_Spread_Home);
-      const tot = num(g.Current_Total);
-      if (sp !== null && tot !== null) {
-        const home = (tot - sp) / 2;
-        const away = tot - home;
-        return { away, home, total: tot, marginHome: -sp, source: "Piață (fallback)" };
+      if (gapSp !== null && Math.abs(gapSp) >= 15) {
+        const side = gapSp > 0 ? g.Home : g.Away;
+        flags.push({ text: `Gap Sp ${sgn(gapSp, 0)}pp (${side})`, cls: "warn" });
       }
-      return null;
+
+      // RLM Total
+      if (diffT !== null && mTot !== null && tTot !== null) {
+        if ((diffT < -1.0 && mTot > 55) || (diffT > 1.0 && mTot < 45)) {
+          flags.push({ text: "RLM Total", cls: "ok" });
+        }
+      }
+      if (gapTot !== null && Math.abs(gapTot) >= 15) {
+        const side = gapTot > 0 ? "Over" : "Under";
+        flags.push({ text: `Gap Tot ${sgn(gapTot, 0)}pp (${side})`, cls: "warn" });
+      }
+
+      return { diffS, diffT, gapSp, gapTot, flags };
     }
 
-    function marketSignal(label, openV, curV, tV, mV, side) {
-      const o = num(openV), c = num(curV), t = num(tV), m = num(mV);
-      if (o === null || c === null) return `${label}: date incomplete.`;
-      const move = c - o;
-      const moveTxt = move === 0 ? "stă pe loc" : `mișcare ${sgn(move, 1)} (${o} → ${c})`;
-      if (t === null || m === null) return `${label}: ${moveTxt}.`;
-      const diff = m - t;
-      const rlm = (move < 0 && m < t - 8) || (move > 0 && m > t + 8);
-      const stance = Math.abs(diff) >= 8 ? (diff > 0 ? `banii pe ${side}` : `biletele pe ${side}`) : "echilibrat";
-      return `${label}: ${moveTxt}; ${stance} (${m}% bani vs ${t}% bilete)${rlm ? " · RLM" : ""}.`;
+    function buildVerdict(home, away, g, sig) {
+      const mSp = num(g.Money_Spread_Home), tSp = num(g.Tickets_Spread_Home), diffS = sig.diffS;
+      const mTot = num(g.Money_Total_Over), tTot = num(g.Tickets_Total_Over), diffT = sig.diffT;
+      const parts = [];
+
+      if (mSp !== null && tSp !== null) {
+        const moneySide = mSp >= 50 ? home : away;
+        const followsLine = (moneySide === home && diffS !== null && diffS < -0.2) || (moneySide === away && diffS !== null && diffS > 0.2);
+        parts.push(`SPREAD: banii sunt pe ${moneySide} (${mSp}% bani vs ${tSp}% bilete pe ${home}), ${followsLine ? "si URMEAZA linia." : "dar linia NU a confirmat clar."}`);
+      } else {
+        parts.push("SPREAD: fara date complete de bani/bilete.");
+      }
+
+      if (mTot !== null && tTot !== null) {
+        const moneySideT = mTot >= 50 ? "OVER" : "UNDER";
+        const followsTot = (moneySideT === "OVER" && diffT !== null && diffT > 0.5) || (moneySideT === "UNDER" && diffT !== null && diffT < -0.5);
+        parts.push(`TOTAL: banii inclina spre ${moneySideT} (${mTot}% bani vs ${tTot}% bilete pe Over), ${followsTot ? "si linia merge in aceeasi directie." : "dar linia sta relativ pe loc."}`);
+      } else {
+        parts.push("TOTAL: fara split-uri Over/Under.");
+      }
+
+      return parts.join(" ");
     }
 
     async function loadData(force = false) {
@@ -127,25 +214,26 @@
       try {
         document.getElementById("meta").textContent = force ? "Force refresh..." : "Se încarcă...";
         const sep = API_URL.includes("?") ? "&" : "?";
-        const url = force ? `${API_URL}${sep}refresh=1` : API_URL;
+        const url = force ? `${API_URL}${sep}refresh=1&_ts=${Date.now()}` : `${API_URL}${sep}_ts=${Date.now()}`;
         const res = await fetch(url, { cache: "no-store", signal: ctrl.signal });
         const data = await res.json();
         if (!data.ok) throw new Error(data.error || "Eroare API");
 
-        games = data.games || [];
-        teams = data.teams || {};
+        games = Array.isArray(data.games) ? data.games : [];
+        teamsTr = data.teams_tr || null;
 
         document.getElementById("slateBadge").textContent = "Slate US: " + (data.slate_us || "-");
         const win = document.getElementById("winBadge");
         win.textContent = "RO 18-03: " + (data.ro_window_active ? "ACTIV" : "PAUZĂ");
         win.style.borderColor = data.ro_window_active ? "var(--ok)" : "var(--warn)";
-        document.getElementById("meta").textContent = `${games.length} meciuri · teams: ${Object.keys(teams).length}`;
+        document.getElementById("meta").textContent = `${games.length} meciuri · Sheet2: ${teamsTr ? "client OK" : "server projection"}`;
 
         const sel = document.getElementById("gameSelect");
         const prev = sel.value || "0";
         sel.innerHTML = games.map((g, i) => `<option value="${i}">${g.Away} @ ${g.Home} (${String(g.Start_RO || "").replace(/^'/, "")} RO)</option>`).join("");
         sel.value = games[prev] ? prev : "0";
         renderGame();
+        renderRadar();
       } catch (e) {
         const msg = e.name === "AbortError" ? "Timeout la /exec" : e.message;
         document.getElementById("meta").textContent = "Eroare: " + msg;
@@ -155,33 +243,38 @@
       }
     }
 
+    function getProj(g) {
+      return calcFromTeamsTr(g.Home, g.Away, teamsTr) || g.projection || null;
+    }
+
     function renderGame() {
       const idx = parseInt(document.getElementById("gameSelect")?.value ?? "0", 10);
       const g = games[idx];
       const panel = document.getElementById("panel");
       if (!g) { panel.innerHTML = `<div class="bad">Nu există meciuri.</div>`; return; }
 
-      const proj = autoProjection(g);
+      const proj = getProj(g);
+      const sig = analyzeSignals(g);
       const curSp = num(g.Current_Spread_Home);
       const curTot = num(g.Current_Total);
-      const spDiff = num(g.Diff_Spread) ?? ((curSp ?? 0) - (num(g.Open_Spread_Home) ?? 0));
-      const totDiff = num(g.Diff_Total) ?? ((curTot ?? 0) - (num(g.Open_Total) ?? 0));
 
-      let edgeBlock = `<div class="mut">Nu există date suficiente pentru proiecție.</div>`;
+      let edgeHtml = `<div class="bad">Lipsesc datele TeamRankings din Sheet2 pentru ${g.Away} @ ${g.Home}.</div>`;
       if (proj) {
         const edgeSp = curSp !== null ? proj.marginHome + curSp : null;
         const edgeTot = curTot !== null ? proj.total - curTot : null;
         const spPick = edgeSp === null ? "-" : (edgeSp > 0 ? `${g.Home} (${sgn(edgeSp, 1)})` : `${g.Away} (${sgn(-edgeSp, 1)})`);
         const totPick = edgeTot === null ? "-" : (edgeTot > 0 ? `OVER (${sgn(edgeTot, 1)})` : `UNDER (${sgn(edgeTot, 1)})`);
-        edgeBlock = `
-          <div class="row"><span class="mut">Proiecție scor (${proj.source})</span><strong>${proj.away.toFixed(1)} @ ${proj.home.toFixed(1)} (Total ${proj.total.toFixed(1)})</strong></div>
+
+        edgeHtml = `
+          <div class="row"><span class="mut">Proiecție Home / Away (Sheet2)</span><strong>${Number(proj.homePts).toFixed(1)} / ${Number(proj.awayPts).toFixed(1)} (Total ${Number(proj.total).toFixed(1)})</strong></div>
           <div class="row"><span class="mut">Edge Spread</span><span class="${edgeSp !== null && Math.abs(edgeSp) >= 2 ? "ok" : "warn"}">${spPick}</span></div>
           <div class="row"><span class="mut">Edge Total</span><span class="${edgeTot !== null && Math.abs(edgeTot) >= 3 ? "ok" : "warn"}">${totPick}</span></div>
         `;
       }
 
-      const v1 = marketSignal("SPREAD", g.Open_Spread_Home, g.Current_Spread_Home, g.Tickets_Spread_Home, g.Money_Spread_Home, g.Home);
-      const v2 = marketSignal("TOTAL", g.Open_Total, g.Current_Total, g.Tickets_Total_Over, g.Money_Total_Over, "OVER");
+      const chipsHtml = sig.flags.length
+        ? `<div class="chips">${sig.flags.map(f => `<span class="chip ${f.cls}">${f.text}</span>`).join("")}</div>`
+        : `<div class="chips"><span class="chip mut">Fără anomalii majore</span></div>`;
 
       panel.innerHTML = `
         <div class="head">
@@ -194,21 +287,73 @@
         <div class="grid2">
           <div class="box">
             <strong>Spread</strong>
-            <div class="row"><span class="mut">Open → Cur</span><span>${g.Open_Spread_Home ?? "-"} → ${g.Current_Spread_Home ?? "-"} (${sgn(spDiff, 1)})</span></div>
-            <div class="row"><span class="mut">T / M (Home)</span><span>${g.Tickets_Spread_Home ?? "-"}% / ${g.Money_Spread_Home ?? "-"}%</span></div>
+            <div class="row"><span class="mut">Open → Cur</span><span>${g.Open_Spread_Home ?? "-"} → ${g.Current_Spread_Home ?? "-"} (${sgn(sig.diffS, 1)})</span></div>
+            <div class="row"><span class="mut">T / M (Home)</span><span>${g.Tickets_Spread_Home ?? "-"}% / ${g.Money_Spread_Home ?? "-"}% (Gap ${sgn(sig.gapSp, 0)}pp)</span></div>
           </div>
           <div class="box">
             <strong>Total</strong>
-            <div class="row"><span class="mut">Open → Cur</span><span>${g.Open_Total ?? "-"} → ${g.Current_Total ?? "-"} (${sgn(totDiff, 1)})</span></div>
-            <div class="row"><span class="mut">T / M (Over)</span><span>${g.Tickets_Total_Over ?? "-"}% / ${g.Money_Total_Over ?? "-"}%</span></div>
+            <div class="row"><span class="mut">Open → Cur</span><span>${g.Open_Total ?? "-"} → ${g.Current_Total ?? "-"} (${sgn(sig.diffT, 1)})</span></div>
+            <div class="row"><span class="mut">T / M (Over)</span><span>${g.Tickets_Total_Over ?? "-"}% / ${g.Money_Total_Over ?? "-"}% (Gap ${sgn(sig.gapTot, 0)}pp)</span></div>
           </div>
         </div>
         <div class="box" style="margin-top:12px">
-          <strong>Calcul automat (fără Sheet1)</strong>
-          <div style="margin-top:8px">${edgeBlock}</div>
-          <div class="verdict">${v1}<br/>${v2}</div>
+          <strong>Calcul automat (formula ta din Sheet2, fără Sheet1)</strong>
+          <div style="margin-top:8px">${edgeHtml}</div>
+          ${chipsHtml}
+          <div class="verdict">${buildVerdict(g.Home, g.Away, g, sig)}</div>
         </div>
       `;
+
+      document.querySelectorAll("#radarBody tr").forEach((tr, i) => {
+        tr.classList.toggle("active", i === idx);
+      });
+    }
+
+    function renderRadar() {
+      const idx = parseInt(document.getElementById("gameSelect")?.value ?? "0", 10);
+      const tbody = document.getElementById("radarBody");
+      document.getElementById("radarMeta").textContent = `${games.length} meciuri · click pe rând`;
+
+      tbody.innerHTML = games.map((g, i) => {
+        const proj = getProj(g);
+        const sig = analyzeSignals(g);
+        const curSp = num(g.Current_Spread_Home);
+        const curTot = num(g.Current_Total);
+
+        const edgeSp = (proj && curSp !== null) ? proj.marginHome + curSp : null;
+        const edgeTot = (proj && curTot !== null) ? proj.total - curTot : null;
+
+        const spTxt = edgeSp === null ? "-" : (edgeSp > 0 ? `${g.Home} ${sgn(edgeSp, 1)}` : `${g.Away} ${sgn(-edgeSp, 1)}`);
+        const totTxt = edgeTot === null ? "-" : (edgeTot > 0 ? `OV ${sgn(edgeTot, 1)}` : `UN ${sgn(edgeTot, 1)}`);
+
+        const spCls = edgeSp !== null && Math.abs(edgeSp) >= 2 ? "ok" : "";
+        const totCls = edgeTot !== null && Math.abs(edgeTot) >= 3 ? "ok" : "";
+
+        const sigTxt = sig.flags.length ? sig.flags.map(f => f.text).join(", ") : "-";
+
+        return `
+          <tr class="clickable ${i === idx ? "active" : ""}" onclick="selectGame(${i})">
+            <td><strong>${g.Away} @ ${g.Home}</strong></td>
+            <td>${String(g.Start_RO || "").replace(/^'/, "")}</td>
+            <td>${proj ? `${Number(proj.homePts).toFixed(1)}/${Number(proj.awayPts).toFixed(1)}` : "-"}</td>
+            <td>${proj ? Number(proj.total).toFixed(1) : "-"}</td>
+            <td>${curSp !== null ? sgn(curSp, 1) : "-"}</td>
+            <td class="${spCls}">${spTxt}</td>
+            <td>${curTot !== null ? curTot.toFixed(1) : "-"}</td>
+            <td class="${totCls}">${totTxt}</td>
+            <td>${sig.gapSp !== null ? sgn(sig.gapSp, 0) + "pp" : "-"}</td>
+            <td>${sig.gapTot !== null ? sgn(sig.gapTot, 0) + "pp" : "-"}</td>
+            <td class="mut">${sigTxt}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function selectGame(i) {
+      const sel = document.getElementById("gameSelect");
+      sel.value = String(i);
+      renderGame();
+      document.getElementById("panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
     loadData(false);
