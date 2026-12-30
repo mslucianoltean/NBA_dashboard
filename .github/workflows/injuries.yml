@@ -1,0 +1,21 @@
+name: NBA Injuries Push
+
+on:
+  schedule:
+    # 16:05–23:05 UTC = 18:05–01:05 RO (iarna)
+    - cron: "5 16-23 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - env:
+          APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
+          APPS_SCRIPT_TOKEN: ${{ secrets.APPS_SCRIPT_TOKEN }}
+        run: python injury_impact.py
