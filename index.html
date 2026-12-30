@@ -183,18 +183,20 @@
       };
     }
 
+    // Convenție unică pe Home (identică cu computeSpreadEdgeGS_ din Code.gs):
+    // marginHome = homePts - awayPts; curSp < 0 => Home favorit.
+    // edgeSpHome = marginHome + curSp (> 0 => valoare pe Home; < 0 => valoare pe Away).
     function computeSpreadEdgeAndPick(home, away, marginHome, curSp) {
       if (marginHome === null || curSp === null) {
         return { modelSpreadH: null, edgeSp: null, pick: "-" };
       }
       const modelSpreadH = -marginHome;
-      const edgeSp = Number((modelSpreadH - curSp).toFixed(1));
-      const marginDiff = marginHome - (-curSp); // > 0 => Home acoperă curSp; < 0 => Away acoperă -curSp
+      const edgeSp = Number((marginHome + curSp).toFixed(1));
 
       let pick = "PASS";
-      if (marginDiff > 0) {
+      if (edgeSp > 0) {
         pick = `${home} ${fmtLine(curSp)}`;
-      } else if (marginDiff < 0) {
+      } else if (edgeSp < 0) {
         pick = `${away} ${fmtLine(-curSp)}`;
       }
 
@@ -325,7 +327,9 @@
 
       let edgeHtml = `<div class="bad">Lipsesc datele TeamRankings din Sheet2 pentru ${g.Away} @ ${g.Home}.</div>`;
       if (proj) {
-        const marginH = num(proj.marginHome);
+        const projHome = num(proj.homePts);
+        const projAway = num(proj.awayPts);
+        const marginH = (projHome !== null && projAway !== null) ? Number((projHome - projAway).toFixed(1)) : num(proj.marginHome);
         const { modelSpreadH, edgeSp, pick } = computeSpreadEdgeAndPick(g.Home, g.Away, marginH, curSp);
         const edgeTot = curTot !== null ? Number((proj.total - curTot).toFixed(1)) : null;
         const totPick = edgeTot === null ? "-" : (edgeTot > 0 ? `OVER (${sgn(edgeTot, 1)})` : `UNDER (${sgn(edgeTot, 1)})`);
@@ -338,7 +342,7 @@
           <div class="row"><span class="mut">Proiecție brută H / A (fără injuries)</span><span class="mut">${rawTxt}</span></div>
           <div class="row"><span class="mut">Ajustare Injuries (Sheet4)</span><span>${injTxt}</span></div>
           <div class="row"><span class="mut">Spread Model (H) vs Casă (H)</span><span>${fmtLine(modelSpreadH)} vs ${fmtLine(curSp)}</span></div>
-          <div class="row"><span class="mut">Edge Spread (-Margin_H - Cur_Sp_H)</span><span class="${edgeSp !== null && Math.abs(edgeSp) >= 2 ? "ok" : "warn"}">${sgn(edgeSp, 1)} · <strong>${pick}</strong></span></div>
+          <div class="row"><span class="mut">Edge Spread (Margin_H + Cur_Sp_H)</span><span class="${edgeSp !== null && Math.abs(edgeSp) >= 2 ? "ok" : "warn"}">${sgn(edgeSp, 1)} · <strong>${pick}</strong></span></div>
           <div class="row"><span class="mut">Edge Total</span><span class="${edgeTot !== null && Math.abs(edgeTot) >= 3 ? "ok" : "warn"}">${totPick}</span></div>
         `;
       }
@@ -391,7 +395,11 @@
         const curSp = num(g.Current_Spread_Home);
         const curTot = num(g.Current_Total);
 
-        const marginH = proj ? num(proj.marginHome) : null;
+        const projHome = proj ? num(proj.homePts) : null;
+        const projAway = proj ? num(proj.awayPts) : null;
+        const marginH = (proj && projHome !== null && projAway !== null)
+          ? Number((projHome - projAway).toFixed(1))
+          : (proj ? num(proj.marginHome) : null);
         const { edgeSp, pick } = computeSpreadEdgeAndPick(g.Home, g.Away, marginH, curSp);
         const edgeTot = (proj && curTot !== null) ? Number((proj.total - curTot).toFixed(1)) : null;
 
