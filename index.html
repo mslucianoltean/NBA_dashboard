@@ -26,10 +26,10 @@
     .bad { color:var(--bad); font-weight:700; }
     .verdict { margin-top:12px; padding:12px; border-radius:10px; background:#0b0f17; border:1px solid var(--line); line-height:1.5; font-size:14px; }
     .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
-    .chip { font-size:12px; padding:4px 8px; border-radius:6px; border:1px solid var(--line); background:#0b0f17; }
-    .chip.ok { border-color:rgba(34,197,94,.45); }
-    .chip.warn { border-color:rgba(245,158,11,.45); }
-    .chip.bad { border-color:rgba(239,68,68,.45); }
+    .chip { display:inline-block; font-size:12px; padding:3px 7px; border-radius:6px; border:1px solid var(--line); background:#0b0f17; margin-right:4px; }
+    .chip.ok { border-color:rgba(34,197,94,.45); color:var(--ok); }
+    .chip.warn { border-color:rgba(245,158,11,.45); color:var(--warn); }
+    .chip.bad { border-color:rgba(239,68,68,.55); color:var(--bad); }
     .tbl-wrap { overflow:auto; }
     table { width:100%; border-collapse:collapse; font-size:13px; }
     th, td { padding:9px 10px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
@@ -201,6 +201,21 @@
       }
 
       return { modelSpreadH, edgeSp, pick };
+    }
+
+    function getFavoriteConflict(marginHome, curSp, home, away) {
+      if (marginHome === null || curSp === null) return null;
+      const modelFav = marginHome > 0 ? "HOME" : (marginHome < 0 ? "AWAY" : null);
+      const marketFav = curSp < 0 ? "HOME" : (curSp > 0 ? "AWAY" : null);
+      if (!modelFav || !marketFav || modelFav === marketFav) return null;
+
+      const modelTeam = modelFav === "HOME" ? home : away;
+      const marketTeam = marketFav === "HOME" ? home : away;
+      return {
+        modelFav,
+        marketFav,
+        title: `Model: ${modelTeam} (${modelFav}) vs Piață: ${marketTeam} (${marketFav})`
+      };
     }
 
     function analyzeSignals(g) {
@@ -409,7 +424,16 @@
         const spCls = edgeSp !== null && Math.abs(edgeSp) >= 2 ? "ok" : "";
         const totCls = edgeTot !== null && Math.abs(edgeTot) >= 3 ? "ok" : "";
 
-        const sigTxt = sig.flags.length ? sig.flags.map(f => f.text).join(", ") : "-";
+        const conflict = getFavoriteConflict(marginH, curSp, g.Home, g.Away);
+        const signalChips = [];
+        if (conflict) {
+          signalChips.push(`<span class="chip bad" title="${conflict.title}">Conflict Fav</span>`);
+        }
+        sig.flags.forEach(f => {
+          signalChips.push(`<span class="chip ${f.cls}">${f.text}</span>`);
+        });
+        const sigHtml = signalChips.length ? signalChips.join("") : `<span class="mut">-</span>`;
+
         const ia = (proj && proj.injury_adj) || {};
         const injTxt = proj ? `-${Number(ia.away_drop_pct || 0).toFixed(1)}%/-${Number(ia.home_drop_pct || 0).toFixed(1)}%` : "-";
         const rawTxt = (proj && proj.raw) ? `${Number(proj.raw.homePts).toFixed(1)}/${Number(proj.raw.awayPts).toFixed(1)}` : "-";
@@ -429,7 +453,7 @@
             <td class="${totCls}">${totTxt}</td>
             <td>${sig.gapSp !== null ? sgn(sig.gapSp, 0) + "pp" : "-"}</td>
             <td>${sig.gapTot !== null ? sgn(sig.gapTot, 0) + "pp" : "-"}</td>
-            <td class="mut">${sigTxt}</td>
+            <td>${sigHtml}</td>
           </tr>
         `;
       }).join("");
