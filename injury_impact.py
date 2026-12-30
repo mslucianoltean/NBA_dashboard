@@ -9,8 +9,7 @@ import pandas as pd
 try:
     from nba_api.stats.endpoints import LeagueDashPlayerStats
 except ImportError:
-    print("[!] Lipseste nba_api. pip install nba_api")
-    raise
+    LeagueDashPlayerStats = None
 
 CACHE_DIR = Path("cache_injuries")
 CACHE_DIR.mkdir(exist_ok=True)
@@ -47,36 +46,55 @@ def _prev_season(season):
         return "2025-26"
 
 
-def fetch_player_stats(season):
-    cache = CACHE_DIR / f"player_stats_{season.replace('-', '_')}.csv"
-    if cache.exists():
-        age = time.time() - cache.stat().st_mtime
-        if age < 24 * 3600:
-            df = pd.read_csv(cache)
-            print(f"  [cache] player stats {season}: {len(df)} jucatori")
-            return df
+def fetch_player_stats_optional(season):
+    if LeagueDashPlayerStats is None:
+        return None
 
-    print(f"  [fetch] player stats {season}...")
-    time.sleep(0.7)
-    df = None
+    # 1. Cache local recent (dacă există)
+    for cand_season in [season, _prev_season(season)]:
+        cache = CACHE_DIR / f"player_stats_{cand_season.replace('-', '_')}.csv"
+        if cache.exists():
+            try:
+                df = pd.read_csv(cache)
+                if df is not None and not df.empty:
+                    print(f"  [cache] player stats {cand_season}: {len(df)} jucatori")
+                    return df
+            except Exception:
+                pass
+
+    # 2. Încercări scurte pe nba_api (ca să nu ardă 2+ minute pe timeout)
+    headers = {
+        "Host": "stats.nba.com",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "application/json, text/plain, */*",
+        "Referer": "https://www.nba.com/",
+        "Origin": "https://www.nba.com",
+        "x-nba-stats-origin": "stats",
+        "x-nba-stats-token": "true",
+    }
+
     for try_season in [season, _prev_season(season)]:
-        try:
-            stats = LeagueDashPlayerStats(
-                season=try_season, per_mode_detailed="PerGame", timeout=30,
-            )
-            df = stats.get_data_frames()[0]
-            if df is not None and not df.empty:
-                print(f"  [fetch] {try_season}: {len(df)} jucatori")
-                cache = CACHE_DIR / f"player_stats_{try_season.replace('-', '_')}.csv"
-                break
-        except Exception as e:
-            print(f"  [try {try_season}] eroare: {e}")
-            time.sleep(0.7)
+        for attempt in range(2):
+            try:
+                print(f"  [fetch] nba_api {try_season} (incercarea {attempt + 1}/2)...")
+                stats = LeagueDashPlayerStats(
+                    season=try_season,
+                    per_mode_detailed="PerGame",
+                    timeout=12,
+                    headers=headers,
+                )
+                df = stats.get_data_frames()[0]
+                if df is not None and not df.empty:
+                    cache = CACHE_DIR / f"player_stats_{try_season.replace('-', '_')}.csv"
+                    df.to_csv(cache, index=False, compression=None)
+                    print(f"  [ok] {try_season}: {len(df)} jucatori")
+                    return df
+            except Exception as e:
+                print(f"  [warn] {try_season} #{attempt + 1}: {e}")
+                time.sleep(1.5)
 
-    if df is None or df.empty:
-        raise Exception("Nu am putut obtine player stats.")
-    df.to_csv(cache, index=False, compression=None)
-    return df
+    print("  [fallback] stats.nba.com indisponibil; folosesc estimare ESPN.")
+    return None
 
 
 def normalize_name(name):
@@ -138,9 +156,12 @@ def main():
     print(f"  Sezon: {season} | Echipe: {len(teams_data)}")
 
     print(f"[*] Fetch NBA player stats ({season})...")
-    stats = fetch_player_stats(season)
-    stats["_key"] = stats["PLAYER_NAME"].map(normalize_name)
-    lookup = stats.set_index("_key").to_dict("index")
+    stats = fetch_player_stats_optional(season)
+
+    lookup = {}
+    if stats is not None and "PLAYER_NAME" in stats.columns:
+        stats["_key"] = stats["PLAYER_NAME"].map(normalize_name)
+        lookup = stats.set_index("_key").to_dict("index")
 
     team_rows = []
     for team in teams_data:
@@ -158,27 +179,29 @@ def main():
             if status not in ("Out", "Day-To-Day"):
                 continue
 
-            player = lookup.get(normalize_name(name))
-            if player is None:
-                continue
-
-            ppg = float(player.get("PTS", 0) or 0)
-            mpg = float(player.get("MIN", 0) or 0)
-            gp = float(player.get("GP", 0) or 0)
-
-            factor = compute_factor(mpg, gp)
-            if factor <= 0:
-                continue
-
-            impact_raw = ppg * factor
-            if status == "Out":
-                impact_eff = impact_raw
-                out_count += 1
+            player = lookup.get(normalize_name(name)) if lookup else None
+            if player is not None:
+                ppg = float(player.get("PTS", 0) or 0)
+                mpg = float(player.get("MIN", 0) or 0)
+                gp = float(player.get("GP", 0) or 0)
+                factor = compute_factor(mpg, gp)
+                if factor <= 0:
+                    continue
+                impact_raw = ppg * factor
+                if status == "Out":
+                    total_impact += impact_raw
+                    out_count += 1
+                else:
+                    total_impact += impact_raw * 0.5
+                    d2d_count += 1
             else:
-                impact_eff = impact_raw * 0.5
-                d2d_count += 1
-
-            total_impact += impact_eff
+                # Estimare simplă când lipsește stats.nba.com
+                if status == "Out":
+                    total_impact += 6.0
+                    out_count += 1
+                else:
+                    total_impact += 3.0
+                    d2d_count += 1
 
         team_rows.append({
             "team": team_abbr,
