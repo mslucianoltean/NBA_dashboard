@@ -49,6 +49,7 @@
     <div class="badges">
       <span class="badge" id="slateBadge">Slate US: -</span>
       <span class="badge" id="winBadge">RO 18-03: -</span>
+      <span class="badge" id="injBadge">Injuries: -</span>
     </div>
   </div>
 
@@ -74,6 +75,8 @@
             <th>Meci</th>
             <th>RO</th>
             <th>Proj H/A</th>
+            <th>Raw H/A</th>
+            <th>Inj A/H</th>
             <th>Proj Tot</th>
             <th>Cur Sp (H)</th>
             <th>Edge Sp</th>
@@ -93,6 +96,7 @@
     const API_URL = "https://script.google.com/macros/s/AKfycbwu9Rk4z46kLEuF3oSQQBEfcYjA0kfwsGmtuZSa839Y6XoSQ7GNLtSYNJxvsWKM2AJPFg/exec";
     let games = [];
     let teamsTr = null;
+    let injuriesByTeam = {};
 
     const num = v => {
       if (v === null || v === undefined || v === "") return null;
@@ -101,11 +105,19 @@
     };
     const sgn = (n, d = 1) => n === null ? "-" : (n > 0 ? "+" : "") + n.toFixed(d);
 
-    function calcFromTeamsTr(homeAbbr, awayAbbr, tr) {
+    function calcInjuryDropPct(impact) {
+      const n = Number(impact);
+      if (!Number.isFinite(n) || n <= 0) return 0;
+      return Math.min(0.12, Math.max(0, n / 180));
+    }
+
+    function calcFromTeamsTr(homeAbbr, awayAbbr, tr, injMap) {
       if (!tr || !tr.off || !tr.def || !tr.pace) return null;
+      const hAbbr = String(homeAbbr || "").trim().toUpperCase();
+      const aAbbr = String(awayAbbr || "").trim().toUpperCase();
       const map = tr.nba_to_tr || {};
-      const homeName = String(map[String(homeAbbr || "").toUpperCase()] || homeAbbr || "").toLowerCase();
-      const awayName = String(map[String(awayAbbr || "").toUpperCase()] || awayAbbr || "").toLowerCase();
+      const homeName = String(map[hAbbr] || hAbbr || "").toLowerCase();
+      const awayName = String(map[aAbbr] || aAbbr || "").toLowerCase();
 
       const hOff = tr.off.byName && tr.off.byName[homeName];
       const hDef = tr.def.byName && tr.def.byName[homeName];
@@ -133,17 +145,38 @@
       const paceMatch = (homePace + awayPace) / 2;
       const scale = lgOffHome < 10 ? 100 : 1;
 
-      const projHomeORtg = ((homeORtg * awayDRtg) / lgOffHome) * scale;
-      const projAwayORtg = ((awayORtg * homeDRtg) / lgOffAway) * scale;
+      const rawHomePts = ((homeORtg * awayDRtg) / lgOffHome) * scale * (paceMatch / 100);
+      const rawAwayPts = ((awayORtg * homeDRtg) / lgOffAway) * scale * (paceMatch / 100);
 
-      const homePts = projHomeORtg * (paceMatch / 100);
-      const awayPts = projAwayORtg * (paceMatch / 100);
+      const hInj = (injMap && injMap[hAbbr]) || null;
+      const aInj = (injMap && injMap[aAbbr]) || null;
+
+      const hDrop = hInj ? calcInjuryDropPct(hInj.injury_impact) : 0;
+      const aDrop = aInj ? calcInjuryDropPct(aInj.injury_impact) : 0;
+
+      const homePts = rawHomePts * (1 - hDrop);
+      const awayPts = rawAwayPts * (1 - aDrop);
 
       return {
         homePts: Number(homePts.toFixed(1)),
         awayPts: Number(awayPts.toFixed(1)),
         total: Number((homePts + awayPts).toFixed(1)),
-        marginHome: Number((homePts - awayPts).toFixed(1))
+        marginHome: Number((homePts - awayPts).toFixed(1)),
+        raw: {
+          homePts: Number(rawHomePts.toFixed(1)),
+          awayPts: Number(rawAwayPts.toFixed(1)),
+          total: Number((rawHomePts + rawAwayPts).toFixed(1))
+        },
+        injury_adj: {
+          home_impact: hInj ? Number(hInj.injury_impact || 0) : 0,
+          away_impact: aInj ? Number(aInj.injury_impact || 0) : 0,
+          home_drop_pct: Number((hDrop * 100).toFixed(1)),
+          away_drop_pct: Number((aDrop * 100).toFixed(1)),
+          home_out: hInj ? Number(hInj.n_out || 0) : 0,
+          home_d2d: hInj ? Number(hInj.n_d2d || 0) : 0,
+          away_out: aInj ? Number(aInj.n_out || 0) : 0,
+          away_d2d: aInj ? Number(aInj.n_d2d || 0) : 0
+        }
       };
     }
 
@@ -159,7 +192,6 @@
       const gapTot = num(g.Gap_Total_MT) ?? ((tTot !== null && mTot !== null) ? mTot - tTot : null);
 
       const flags = [];
-      // RLM Spread: mișcare contrară procentajului de bani (sau gap mare)
       if (diffS !== null && mSp !== null && tSp !== null) {
         if ((diffS < -0.5 && mSp < 45) || (diffS > 0.5 && mSp > 55)) {
           flags.push({ text: "RLM Spread", cls: "ok" });
@@ -170,7 +202,6 @@
         flags.push({ text: `Gap Sp ${sgn(gapSp, 0)}pp (${side})`, cls: "warn" });
       }
 
-      // RLM Total
       if (diffT !== null && mTot !== null && tTot !== null) {
         if ((diffT < -1.0 && mTot > 55) || (diffT > 1.0 && mTot < 45)) {
           flags.push({ text: "RLM Total", cls: "ok" });
@@ -184,7 +215,7 @@
       return { diffS, diffT, gapSp, gapTot, flags };
     }
 
-    function buildVerdict(home, away, g, sig) {
+    function buildVerdict(home, away, g, sig, proj) {
       const mSp = num(g.Money_Spread_Home), tSp = num(g.Tickets_Spread_Home), diffS = sig.diffS;
       const mTot = num(g.Money_Total_Over), tTot = num(g.Tickets_Total_Over), diffT = sig.diffT;
       const parts = [];
@@ -205,6 +236,13 @@
         parts.push("TOTAL: fara split-uri Over/Under.");
       }
 
+      if (proj && proj.injury_adj) {
+        const ia = proj.injury_adj;
+        if (ia.away_drop_pct > 0 || ia.home_drop_pct > 0) {
+          parts.push(`INJURIES: ${away} -${ia.away_drop_pct}% (${ia.away_out} Out / ${ia.away_d2d} D2D), ${home} -${ia.home_drop_pct}% (${ia.home_out} Out / ${ia.home_d2d} D2D).`);
+        }
+      }
+
       return parts.join(" ");
     }
 
@@ -221,12 +259,18 @@
 
         games = Array.isArray(data.games) ? data.games : [];
         teamsTr = data.teams_tr || null;
+        injuriesByTeam = data.injuries || {};
+
+        const injCount = Object.keys(injuriesByTeam).length;
+        const injBadge = document.getElementById("injBadge");
+        injBadge.textContent = "Injuries: " + (injCount ? `${injCount} echipe` : "0");
+        injBadge.style.borderColor = injCount ? "var(--ok)" : "var(--warn)";
 
         document.getElementById("slateBadge").textContent = "Slate US: " + (data.slate_us || "-");
         const win = document.getElementById("winBadge");
         win.textContent = "RO 18-03: " + (data.ro_window_active ? "ACTIV" : "PAUZĂ");
         win.style.borderColor = data.ro_window_active ? "var(--ok)" : "var(--warn)";
-        document.getElementById("meta").textContent = `${games.length} meciuri · Sheet2: ${teamsTr ? "client OK" : "server projection"}`;
+        document.getElementById("meta").textContent = `${games.length} meciuri · Sheet2: ${teamsTr ? "client OK" : "server projection"} · Sheet4: ${injCount} echipe`;
 
         const sel = document.getElementById("gameSelect");
         const prev = sel.value || "0";
@@ -244,7 +288,7 @@
     }
 
     function getProj(g) {
-      return calcFromTeamsTr(g.Home, g.Away, teamsTr) || g.projection || null;
+      return calcFromTeamsTr(g.Home, g.Away, teamsTr, injuriesByTeam) || g.projection || null;
     }
 
     function renderGame() {
@@ -264,9 +308,14 @@
         const edgeTot = curTot !== null ? proj.total - curTot : null;
         const spPick = edgeSp === null ? "-" : (edgeSp > 0 ? `${g.Home} (${sgn(edgeSp, 1)})` : `${g.Away} (${sgn(-edgeSp, 1)})`);
         const totPick = edgeTot === null ? "-" : (edgeTot > 0 ? `OVER (${sgn(edgeTot, 1)})` : `UNDER (${sgn(edgeTot, 1)})`);
+        const rawTxt = proj.raw ? `${Number(proj.raw.homePts).toFixed(1)} / ${Number(proj.raw.awayPts).toFixed(1)} (Tot ${Number(proj.raw.total).toFixed(1)})` : "-";
+        const ia = proj.injury_adj || {};
+        const injTxt = `${g.Away}: -${Number(ia.away_drop_pct || 0).toFixed(1)}% (${ia.away_out || 0} Out / ${ia.away_d2d || 0} D2D) · ${g.Home}: -${Number(ia.home_drop_pct || 0).toFixed(1)}% (${ia.home_out || 0} Out / ${ia.home_d2d || 0} D2D)`;
 
         edgeHtml = `
-          <div class="row"><span class="mut">Proiecție Home / Away (Sheet2)</span><strong>${Number(proj.homePts).toFixed(1)} / ${Number(proj.awayPts).toFixed(1)} (Total ${Number(proj.total).toFixed(1)})</strong></div>
+          <div class="row"><span class="mut">Proiecție ajustată H / A (Sheet2 + Sheet4)</span><strong>${Number(proj.homePts).toFixed(1)} / ${Number(proj.awayPts).toFixed(1)} (Total ${Number(proj.total).toFixed(1)})</strong></div>
+          <div class="row"><span class="mut">Proiecție brută H / A (fără injuries)</span><span class="mut">${rawTxt}</span></div>
+          <div class="row"><span class="mut">Ajustare Injuries (Sheet4)</span><span>${injTxt}</span></div>
           <div class="row"><span class="mut">Edge Spread</span><span class="${edgeSp !== null && Math.abs(edgeSp) >= 2 ? "ok" : "warn"}">${spPick}</span></div>
           <div class="row"><span class="mut">Edge Total</span><span class="${edgeTot !== null && Math.abs(edgeTot) >= 3 ? "ok" : "warn"}">${totPick}</span></div>
         `;
@@ -297,10 +346,10 @@
           </div>
         </div>
         <div class="box" style="margin-top:12px">
-          <strong>Calcul automat (formula ta din Sheet2, fără Sheet1)</strong>
+          <strong>Calcul automat (Sheet2 + injuries Sheet4)</strong>
           <div style="margin-top:8px">${edgeHtml}</div>
           ${chipsHtml}
-          <div class="verdict">${buildVerdict(g.Home, g.Away, g, sig)}</div>
+          <div class="verdict">${buildVerdict(g.Home, g.Away, g, sig, proj)}</div>
         </div>
       `;
 
@@ -330,12 +379,17 @@
         const totCls = edgeTot !== null && Math.abs(edgeTot) >= 3 ? "ok" : "";
 
         const sigTxt = sig.flags.length ? sig.flags.map(f => f.text).join(", ") : "-";
+        const ia = (proj && proj.injury_adj) || {};
+        const injTxt = proj ? `-${Number(ia.away_drop_pct || 0).toFixed(1)}%/-${Number(ia.home_drop_pct || 0).toFixed(1)}%` : "-";
+        const rawTxt = (proj && proj.raw) ? `${Number(proj.raw.homePts).toFixed(1)}/${Number(proj.raw.awayPts).toFixed(1)}` : "-";
 
         return `
           <tr class="clickable ${i === idx ? "active" : ""}" onclick="selectGame(${i})">
             <td><strong>${g.Away} @ ${g.Home}</strong></td>
             <td>${String(g.Start_RO || "").replace(/^'/, "")}</td>
             <td>${proj ? `${Number(proj.homePts).toFixed(1)}/${Number(proj.awayPts).toFixed(1)}` : "-"}</td>
+            <td class="mut">${rawTxt}</td>
+            <td class="mut">${injTxt}</td>
             <td>${proj ? Number(proj.total).toFixed(1) : "-"}</td>
             <td>${curSp !== null ? sgn(curSp, 1) : "-"}</td>
             <td class="${spCls}">${spTxt}</td>
