@@ -50,7 +50,6 @@ def fetch_player_stats_optional(season):
     if LeagueDashPlayerStats is None:
         return None
 
-    # 1. Cache local recent (dacă există)
     for cand_season in [season, _prev_season(season)]:
         cache = CACHE_DIR / f"player_stats_{cand_season.replace('-', '_')}.csv"
         if cache.exists():
@@ -62,7 +61,6 @@ def fetch_player_stats_optional(season):
             except Exception:
                 pass
 
-    # 2. Încercări scurte pe nba_api (ca să nu ardă 2+ minute pe timeout)
     headers = {
         "Host": "stats.nba.com",
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
@@ -195,12 +193,11 @@ def main():
                     total_impact += impact_raw * 0.5
                     d2d_count += 1
             else:
-                # Estimare simplă când lipsește stats.nba.com
                 if status == "Out":
-                    total_impact += 6.0
+                    total_impact += 3.0
                     out_count += 1
                 else:
-                    total_impact += 3.0
+                    total_impact += 1.5
                     d2d_count += 1
 
         team_rows.append({
