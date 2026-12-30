@@ -7,7 +7,7 @@
   <style>
     :root { --bg:#0b0f17; --card:#131a26; --txt:#e6edf7; --mut:#8fa0b8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --line:#222c3d; --acc:#2563eb; }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--txt); padding:20px; max-width:1120px; margin-inline:auto; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--txt); padding:20px; max-width:1180px; margin-inline:auto; }
     .top { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; margin-bottom:16px; }
     .badges { display:flex; gap:8px; flex-wrap:wrap; }
     .badge { padding:6px 10px; border-radius:999px; background:var(--card); border:1px solid var(--line); font-size:13px; }
@@ -48,7 +48,7 @@
     </div>
     <div class="badges">
       <span class="badge" id="slateBadge">Slate US: -</span>
-      <span class="badge" id="winBadge">RO 18-03: -</span>
+      <span class="badge" id="winBadge">RO 18-05: -</span>
       <span class="badge" id="injBadge">Injuries: -</span>
     </div>
   </div>
@@ -80,6 +80,7 @@
             <th>Proj Tot</th>
             <th>Cur Sp (H)</th>
             <th>Edge Sp</th>
+            <th>Pick Sp</th>
             <th>Cur Tot</th>
             <th>Edge Tot</th>
             <th>Gap Sp M-T</th>
@@ -104,6 +105,7 @@
       return Number.isFinite(n) ? n : null;
     };
     const sgn = (n, d = 1) => n === null ? "-" : (n > 0 ? "+" : "") + n.toFixed(d);
+    const fmtLine = (n, d = 1) => n === null ? "-" : (n > 0 ? "+" : "") + n.toFixed(d);
 
     function calcInjuryDropPct(impact) {
       const n = Number(impact);
@@ -128,7 +130,8 @@
 
       if (!hOff || !hDef || !hPace || !aOff || !aDef || !aPace) return null;
 
-      const w = tr.weights || { last3: 0.40, location: 0.35, season: 0.25 };
+      // Aliniat cu TR_CONFIG.weights din Code.gs
+      const w = tr.weights || { last3: 0.20, location: 0.30, season: 0.50 };
       const homeORtg = w.last3 * hOff.last3 + w.location * hOff.home + w.season * hOff.season;
       const homeDRtg = w.last3 * hDef.last3 + w.location * hDef.home + w.season * hDef.season;
       const homePace = w.last3 * hPace.last3 + w.location * hPace.home + w.season * hPace.season;
@@ -178,6 +181,24 @@
           away_d2d: aInj ? Number(aInj.n_d2d || 0) : 0
         }
       };
+    }
+
+    function computeSpreadEdgeAndPick(home, away, marginHome, curSp) {
+      if (marginHome === null || curSp === null) {
+        return { modelSpreadH: null, edgeSp: null, pick: "-" };
+      }
+      const modelSpreadH = -marginHome;
+      const edgeSp = Number((modelSpreadH - curSp).toFixed(1));
+      const marginDiff = marginHome - (-curSp); // > 0 => Home acoperă curSp; < 0 => Away acoperă -curSp
+
+      let pick = "PASS";
+      if (marginDiff > 0) {
+        pick = `${home} ${fmtLine(curSp)}`;
+      } else if (marginDiff < 0) {
+        pick = `${away} ${fmtLine(-curSp)}`;
+      }
+
+      return { modelSpreadH, edgeSp, pick };
     }
 
     function analyzeSignals(g) {
@@ -268,7 +289,7 @@
 
         document.getElementById("slateBadge").textContent = "Slate US: " + (data.slate_us || "-");
         const win = document.getElementById("winBadge");
-        win.textContent = "RO 18-03: " + (data.ro_window_active ? "ACTIV" : "PAUZĂ");
+        win.textContent = "RO 18-05: " + (data.ro_window_active ? "ACTIV" : "PAUZĂ");
         win.style.borderColor = data.ro_window_active ? "var(--ok)" : "var(--warn)";
         document.getElementById("meta").textContent = `${games.length} meciuri · Sheet2: ${teamsTr ? "client OK" : "server projection"} · Sheet4: ${injCount} echipe`;
 
@@ -304,9 +325,9 @@
 
       let edgeHtml = `<div class="bad">Lipsesc datele TeamRankings din Sheet2 pentru ${g.Away} @ ${g.Home}.</div>`;
       if (proj) {
-        const edgeSp = curSp !== null ? proj.marginHome - curSp : null;
-        const edgeTot = curTot !== null ? proj.total - curTot : null;
-        const spPick = edgeSp === null ? "-" : (edgeSp > 0 ? `${g.Home} (${sgn(edgeSp, 1)})` : `${g.Away} (${sgn(-edgeSp, 1)})`);
+        const marginH = num(proj.marginHome);
+        const { modelSpreadH, edgeSp, pick } = computeSpreadEdgeAndPick(g.Home, g.Away, marginH, curSp);
+        const edgeTot = curTot !== null ? Number((proj.total - curTot).toFixed(1)) : null;
         const totPick = edgeTot === null ? "-" : (edgeTot > 0 ? `OVER (${sgn(edgeTot, 1)})` : `UNDER (${sgn(edgeTot, 1)})`);
         const rawTxt = proj.raw ? `${Number(proj.raw.homePts).toFixed(1)} / ${Number(proj.raw.awayPts).toFixed(1)} (Tot ${Number(proj.raw.total).toFixed(1)})` : "-";
         const ia = proj.injury_adj || {};
@@ -316,7 +337,8 @@
           <div class="row"><span class="mut">Proiecție ajustată H / A (Sheet2 + Sheet4)</span><strong>${Number(proj.homePts).toFixed(1)} / ${Number(proj.awayPts).toFixed(1)} (Total ${Number(proj.total).toFixed(1)})</strong></div>
           <div class="row"><span class="mut">Proiecție brută H / A (fără injuries)</span><span class="mut">${rawTxt}</span></div>
           <div class="row"><span class="mut">Ajustare Injuries (Sheet4)</span><span>${injTxt}</span></div>
-          <div class="row"><span class="mut">Edge Spread</span><span class="${edgeSp !== null && Math.abs(edgeSp) >= 2 ? "ok" : "warn"}">${spPick}</span></div>
+          <div class="row"><span class="mut">Spread Model (H) vs Casă (H)</span><span>${fmtLine(modelSpreadH)} vs ${fmtLine(curSp)}</span></div>
+          <div class="row"><span class="mut">Edge Spread (-Margin_H - Cur_Sp_H)</span><span class="${edgeSp !== null && Math.abs(edgeSp) >= 2 ? "ok" : "warn"}">${sgn(edgeSp, 1)} · <strong>${pick}</strong></span></div>
           <div class="row"><span class="mut">Edge Total</span><span class="${edgeTot !== null && Math.abs(edgeTot) >= 3 ? "ok" : "warn"}">${totPick}</span></div>
         `;
       }
@@ -369,10 +391,11 @@
         const curSp = num(g.Current_Spread_Home);
         const curTot = num(g.Current_Total);
 
-        const edgeSp = (proj && curSp !== null) ? proj.marginHome - curSp : null;
-        const edgeTot = (proj && curTot !== null) ? proj.total - curTot : null;
+        const marginH = proj ? num(proj.marginHome) : null;
+        const { edgeSp, pick } = computeSpreadEdgeAndPick(g.Home, g.Away, marginH, curSp);
+        const edgeTot = (proj && curTot !== null) ? Number((proj.total - curTot).toFixed(1)) : null;
 
-        const spTxt = edgeSp === null ? "-" : (edgeSp > 0 ? `${g.Home} ${sgn(edgeSp, 1)}` : `${g.Away} ${sgn(-edgeSp, 1)}`);
+        const spTxt = edgeSp === null ? "-" : sgn(edgeSp, 1);
         const totTxt = edgeTot === null ? "-" : (edgeTot > 0 ? `OV ${sgn(edgeTot, 1)}` : `UN ${sgn(edgeTot, 1)}`);
 
         const spCls = edgeSp !== null && Math.abs(edgeSp) >= 2 ? "ok" : "";
@@ -391,8 +414,9 @@
             <td class="mut">${rawTxt}</td>
             <td class="mut">${injTxt}</td>
             <td>${proj ? Number(proj.total).toFixed(1) : "-"}</td>
-            <td>${curSp !== null ? sgn(curSp, 1) : "-"}</td>
+            <td>${curSp !== null ? fmtLine(curSp) : "-"}</td>
             <td class="${spCls}">${spTxt}</td>
+            <td><strong>${pick}</strong></td>
             <td>${curTot !== null ? curTot.toFixed(1) : "-"}</td>
             <td class="${totCls}">${totTxt}</td>
             <td>${sig.gapSp !== null ? sgn(sig.gapSp, 0) + "pp" : "-"}</td>
