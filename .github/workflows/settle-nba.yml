@@ -20,12 +20,12 @@ jobs:
           python-version: "3.12"
       - name: Push final scores to Google Apps Script
         env:
-          GAS_WEBAPP_URL: ${{ secrets.GAS_WEBAPP_URL }}
+          APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
           GAS_API_TOKEN: ${{ secrets.GAS_API_TOKEN }}
           SLATE_US_INPUT: ${{ inputs.slate_us }}
         run: |
           if [ -n "$SLATE_US_INPUT" ]; then
-            python scripts/push_final_scores.py --date "$SLATE_US_INPUT"
+            python push_final_scores.py --date "$SLATE_US_INPUT"
           else
-            python scripts/push_final_scores.py
+            python push_final_scores.py
           fi
