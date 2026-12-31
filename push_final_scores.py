@@ -124,8 +124,6 @@ def post_final_scores(api_url: str, token: str, scores: list[dict]) -> dict:
         method="POST",
         headers={"Content-Type": "application/json; charset=utf-8"},
     )
-    # Apps Script Web App răspunde cu 302 către googleusercontent; urllib urmărește automat GET/POST,
-    # dar dacă primești 405/302 gol, verifică deployment-ul să fie "Anyone".
     with urllib.request.urlopen(req, timeout=30) as resp:
         raw = resp.read().decode("utf-8")
         return json.loads(raw)
@@ -136,7 +134,9 @@ def main() -> None:
     parser.add_argument("--date", default="", help="Slate US (YYYY-MM-DD)")
     args = parser.parse_args()
 
-    api_url = os.environ["GAS_WEBAPP_URL"].strip()
+    api_url = (os.environ.get("APPS_SCRIPT_URL") or os.environ.get("GAS_WEBAPP_URL") or "").strip()
+    if not api_url:
+        raise RuntimeError("Lipsește APPS_SCRIPT_URL (sau GAS_WEBAPP_URL) din environment.")
     token = os.environ.get("GAS_API_TOKEN", "").strip()
 
     slates = get_candidate_slates(api_url, token, args.date or None)
