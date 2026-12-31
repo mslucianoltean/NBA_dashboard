@@ -7,12 +7,37 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 HEADERS_BROWSER = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
     "Accept": "application/json,text/plain,*/*",
     "Accept-Language": "en-US,en;q=0.9",
     "Origin": "https://www.nba.com",
     "Referer": "https://www.nba.com/",
 }
+
+TEAM_ALIAS = {
+    "NO": "NOP",
+    "NOP": "NOP",
+    "WSH": "WAS",
+    "WAS": "WAS",
+    "NY": "NYK",
+    "NYK": "NYK",
+    "UTAH": "UTA",
+    "UTA": "UTA",
+    "PHO": "PHX",
+    "PHX": "PHX",
+    "GS": "GSW",
+    "GSW": "GSW",
+    "SA": "SAS",
+    "SAS": "SAS",
+}
+
+
+def norm_team(abbr: str) -> str:
+    code = (abbr or "").strip().upper()
+    return TEAM_ALIAS.get(code, code)
 
 
 def http_get_json(url: str, headers: dict | None = None) -> dict | None:
@@ -29,14 +54,17 @@ def http_get_json(url: str, headers: dict | None = None) -> dict | None:
 
 def fetch_espn_finals(slate_us: str) -> list[dict]:
     compact = slate_us.replace("-", "")
-    url = f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={compact}"
+    url = (
+        "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/"
+        f"scoreboard?dates={compact}"
+    )
     data = http_get_json(url, {"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
     if not data:
         return []
 
     out = []
     for ev in data.get("events") or []:
-        status = ((ev.get("status") or {}).get("type") or {})
+        status = (ev.get("status") or {}).get("type") or {}
         if not status.get("completed"):
             continue
         comps = ev.get("competitions") or []
@@ -45,7 +73,7 @@ def fetch_espn_finals(slate_us: str) -> list[dict]:
         away_abbr = home_abbr = ""
         away_score = home_score = None
         for c in comps[0].get("competitors") or []:
-            abbr = ((c.get("team") or {}).get("abbreviation") or "").upper()
+            abbr = norm_team((c.get("team") or {}).get("abbreviation") or "")
             score = c.get("score")
             if score is None:
                 continue
@@ -56,19 +84,24 @@ def fetch_espn_finals(slate_us: str) -> list[dict]:
                 home_abbr = abbr
                 home_score = int(float(score))
         if away_abbr and home_abbr and away_score is not None and home_score is not None:
-            out.append({
-                "slate_us": slate_us,
-                "away": away_abbr,
-                "home": home_abbr,
-                "final_away": away_score,
-                "final_home": home_score,
-            })
+            out.append(
+                {
+                    "slate_us": slate_us,
+                    "away": away_abbr,
+                    "home": home_abbr,
+                    "final_away": away_score,
+                    "final_home": home_score,
+                }
+            )
     return out
 
 
 def fetch_nba_cdn_finals(slate_us: str) -> list[dict]:
     compact = slate_us.replace("-", "")
-    url = f"https://cdn.nba.com/static/json/liveData/scoreboard/scoreboard_{compact}.json"
+    url = (
+        "https://cdn.nba.com/static/json/liveData/scoreboard/"
+        f"scoreboard_{compact}.json"
+    )
     data = http_get_json(url, HEADERS_BROWSER)
     if not data:
         return []
@@ -78,18 +111,20 @@ def fetch_nba_cdn_finals(slate_us: str) -> list[dict]:
     for g in games:
         if int(g.get("gameStatus") or 0) != 3:
             continue
-        away = ((g.get("awayTeam") or {}).get("teamTricode") or "").upper()
-        home = ((g.get("homeTeam") or {}).get("teamTricode") or "").upper()
+        away = norm_team((g.get("awayTeam") or {}).get("teamTricode") or "")
+        home = norm_team((g.get("homeTeam") or {}).get("teamTricode") or "")
         away_score = (g.get("awayTeam") or {}).get("score")
         home_score = (g.get("homeTeam") or {}).get("score")
         if away and home and away_score is not None and home_score is not None:
-            out.append({
-                "slate_us": slate_us,
-                "away": away,
-                "home": home,
-                "final_away": int(away_score),
-                "final_home": int(home_score),
-            })
+            out.append(
+                {
+                    "slate_us": slate_us,
+                    "away": away,
+                    "home": home,
+                    "final_away": int(away_score),
+                    "final_home": int(home_score),
+                }
+            )
     return out
 
 
@@ -134,9 +169,13 @@ def main() -> None:
     parser.add_argument("--date", default="", help="Slate US (YYYY-MM-DD)")
     args = parser.parse_args()
 
-    api_url = (os.environ.get("APPS_SCRIPT_URL") or os.environ.get("GAS_WEBAPP_URL") or "").strip()
+    api_url = (
+        os.environ.get("APPS_SCRIPT_URL") or os.environ.get("GAS_WEBAPP_URL") or ""
+    ).strip()
     if not api_url:
-        raise RuntimeError("Lipsește APPS_SCRIPT_URL (sau GAS_WEBAPP_URL) din environment.")
+        raise RuntimeError(
+            "Lipsește APPS_SCRIPT_URL (sau GAS_WEBAPP_URL) din environment."
+        )
     token = os.environ.get("GAS_API_TOKEN", "").strip()
 
     slates = get_candidate_slates(api_url, token, args.date or None)
